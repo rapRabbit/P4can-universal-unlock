@@ -1033,6 +1033,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="labControlRow"><div><div class="labControlTitle">Breath peak brightness</div><div class="labControlSub">Brightest level of the chosen colour, right when the indicator comes on.</div></div><div class="labRangeWrap"><input aria-label="Breath peak brightness" class="labRange" id="lightingAmbientHi" type="range" min="32" max="255" step="1" value="255" disabled/><div class="labRangeVal" id="lightingAmbientHiVal">100%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">Breath low brightness</div><div class="labControlSub">Level between peaks. 0 = fully dark.</div></div><div class="labRangeWrap"><input aria-label="Breath low brightness" class="labRange" id="lightingAmbientLo" type="range" min="0" max="128" step="1" value="0" disabled/><div class="labRangeVal" id="lightingAmbientLoVal">0%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">Breath speed</div><div class="labControlSub">100% follows the real turn-signal cadence. Lower = slower, higher = faster.</div></div><div class="labRangeWrap"><input aria-label="Breath speed" class="labRange" id="lightingAmbientRate" type="range" min="20" max="200" step="10" value="100" disabled/><div class="labRangeVal" id="lightingAmbientRateVal">1.0×</div></div></div>
+<div class="labControlRow"><div><div class="labControlTitle">藍牙氛圍燈律動最大亮度</div><div class="labControlSub">原車氛圍燈 100% 時藍牙燈不超過此上限；原車更低時按比例交聯（如原車 10% → 上限的 10%）。律動仍在該範圍內起伏。</div></div><div class="labRangeWrap"><input aria-label="藍牙氛圍燈律動最大亮度" class="labRange" id="lightingLedLampMax" type="range" min="0" max="100" step="1" value="100" disabled/><div class="labRangeVal" id="lightingLedLampMaxVal">100%</div></div></div>
 </section>
 <div class="softNote" id="lightingStatus" role="status">Loading…</div>
 </div></section>
@@ -1423,6 +1424,7 @@ async function updateSmartShift(key){if(smartShiftBusy||!smartShiftSaved)return;
 let lightingSaved=null,lightingBusy=false,lightingGeneration=0;
 window.lightingHalfDirty=false;window.lightingShareDirty=false;
 window.ambientHiDirty=false;window.ambientLoDirty=false;window.ambientRateDirty=false;
+window.ledLampMaxDirty=false;
 function lightingSetValue(id,value){const e=$(id);if(e&&value!==undefined&&value!==null)e.value=String(value);return e;}
 function lightingSetDisabled(id,disabled){const e=$(id);if(e)e.disabled=!!disabled;}
 function renderLighting(s){
@@ -1458,6 +1460,10 @@ function renderLighting(s){
   const ahi=window.ambientHiDirty?$("lightingAmbientHi"):lightingSetValue('lightingAmbientHi',s?.ambientHi??255);
   const alo=window.ambientLoDirty?$("lightingAmbientLo"):lightingSetValue('lightingAmbientLo',s?.ambientLo??0);
   const arate=window.ambientRateDirty?$("lightingAmbientRate"):lightingSetValue('lightingAmbientRate',s?.ambientRate??100);
+  const lampMax=window.ledLampMaxDirty?$("lightingLedLampMax"):lightingSetValue('lightingLedLampMax',s?.ledLampMaxBrightness??100);
+  lightingSetDisabled('lightingLedLampMax',busy||!ready);
+  const lampMaxLabel=$("lightingLedLampMaxVal");
+  if(lampMaxLabel)lampMaxLabel.textContent=Number(lampMax?.value??100)+'%';
   const ambDisabled=busy||!ready||!s?.ambientBlink;
   ['lightingAmbientHi','lightingAmbientLo','lightingAmbientRate'].forEach(id=>lightingSetDisabled(id,ambDisabled));
   const ahiLabel=$("lightingAmbientHiVal"),aloLabel=$("lightingAmbientLoVal"),arateLabel=$("lightingAmbientRateVal");
@@ -1497,17 +1503,17 @@ async function updateLighting(key){
   let value;
   if(key==='highShare'){const e=$("lightingHighShare");value=String(100-(e&&e.value!==''?Number(e.value):50));}
   else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
-  else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogSec:'lightingFogSec',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
+  else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogSec:'lightingFogSec',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ledLampMaxBrightness:'lightingLedLampMax',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
   lightingBusy=true;lightingGeneration++;renderLighting(lightingSaved);
   const status=$("lightingStatus");
   try{lightingSaved=await featurePostJson('/api/lighting/update?'+new URLSearchParams([[key,value]]));if(status)status.textContent='Saved';}
   catch(e){try{lightingSaved=await jget('/api/lighting/stats');}catch(x){lightingSaved=null;}if(status)status.textContent='Update failed';}
-  finally{lightingBusy=false;lightingGeneration++;window.lightingHalfDirty=false;window.lightingShareDirty=false;window.ambientHiDirty=false;window.ambientLoDirty=false;window.ambientRateDirty=false;renderLighting(lightingSaved);}
+  finally{lightingBusy=false;lightingGeneration++;window.lightingHalfDirty=false;window.lightingShareDirty=false;window.ambientHiDirty=false;window.ambientLoDirty=false;window.ambientRateDirty=false;window.ledLampMaxDirty=false;renderLighting(lightingSaved);}
 }
 window.fetchLighting=fetchLighting;window.updateLighting=updateLighting;window.lightingAmbientPreset=5;
 window.setAmbientPreset=function(preset){if(lightingBusy||!lightingSaved)return;window.lightingAmbientPreset=preset;updateLighting('ambientPreset');};
 [['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingAp','apForcedHighBeam'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
-[['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
+[['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty'],['lightingLedLampMax','ledLampMaxBrightness','ledLampMaxDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
 const lightingSwatches=$("lightingAmbientColors");
 if(lightingSwatches&&!lightingSwatches.dataset.ready){
   lightingSwatches.dataset.ready='1';

@@ -2483,6 +2483,19 @@ static void httpS3xyScan() {
   server.send(ok ? 202 : 409, "application/json", ok ? "{\"ok\":true,\"action\":\"scan\"}" : "{\"ok\":false,\"error\":\"busy\"}");
 }
 
+static void httpS3xyLampSelect() {
+  if (!server.hasArg("address")) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"address required\"}");
+    return;
+  }
+  const String address = server.arg("address");
+  if (!ledLampSelect(address.c_str())) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"could not save lamp selection\"}");
+    return;
+  }
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
 static void httpS3xyPair() {
   if (!httpS3xyRequireBluetooth()) return;
   if (!server.hasArg("address") || !server.arg("address").length()) {
@@ -6804,6 +6817,7 @@ static void webTask(void *arg) {
     server.on("/api/s3xy/bluetooth-disable", HTTP_POST, httpS3xyBluetoothDisable);
     server.on("/api/s3xy/reset-all", HTTP_POST, httpS3xyResetAllBluetooth);
     server.on("/api/s3xy/scan", HTTP_POST, httpS3xyScan);
+    server.on("/api/s3xy/lamp-select", HTTP_POST, httpS3xyLampSelect);
     server.on("/api/s3xy/pair", HTTP_POST, httpS3xyPair);
     server.on("/api/s3xy/device/connect", HTTP_POST, httpS3xyDeviceConnect);
     server.on("/api/s3xy/device/disconnect", HTTP_POST, httpS3xyDeviceDisconnect);

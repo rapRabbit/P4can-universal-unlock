@@ -66,15 +66,39 @@ struct LightingRuntime {
   // 车机自己用过的最大亮度（d4）。我们发的亮度必须落在这个已验证范围内，
   // 直接写 255 可能被当成非法值被降级成暗光。
   uint8_t ambBrightPeak=160, ambCarD4=0;
+  uint32_t ambBrightnessChanges=0;
 };
 static portMUX_TYPE lightingSettingsMux=portMUX_INITIALIZER_UNLOCKED;
 static LightingRuntime lightingState;
 
+// Map BODY 0x679 d4 to 0–100% for LEDDMX cross-link.
+// Tesla usually uses raw d4≈0–160 for the touchscreen slider (peak learned as
+// ambBrightPeak, default 160). Music rhythm often leaves d4 fixed at 100 meaning
+// «full» in percent units while RGB sweeps. Values above peak are clamped.
+static uint8_t lightingCarBrightPct(uint8_t d4, uint8_t peak) {
+  if (!d4) return 0;
+  if (d4 <= 100u && peak <= 100u) return d4;
+  if (!peak) peak = 160;
+  if (d4 <= 100u && peak > 100u) {
+    if (d4 == 100u) return 100u;
+    const unsigned scaled = (unsigned(d4) * 100u + peak / 2u) / peak;
+    return scaled > 100u ? 100u : (uint8_t)scaled;
+  }
+  const unsigned pct = (unsigned(d4) * 100u + peak / 2u) / peak;
+  return pct > 100u ? 100u : (uint8_t)pct;
+}
+
 // Use the most recent non-echo frame even while the turn signal freezes ambCar.
-static bool lightingCarRgb(uint8_t rgb[3]) {
+static bool lightingCarRgb(uint8_t rgb[3], uint8_t &brightness, uint32_t *changes,
+                           uint8_t *carPct = nullptr) {
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool valid = lightingState.ambRestoreValid;
-  if (valid) memcpy(rgb, lightingState.ambRestore + 1, 3);
+  if (valid) {
+    memcpy(rgb, lightingState.ambRestore + 1, 3);
+    brightness = lightingState.ambRestore[4];
+    if (changes) *changes = lightingState.ambBrightnessChanges;
+    if (carPct) *carPct = lightingCarBrightPct(brightness, lightingState.ambBrightPeak);
+  }
   portEXIT_CRITICAL(&lightingSettingsMux);
   return valid;
 }
@@ -386,6 +410,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
       const bool echo=recentLast||recentPrev;
       if(!echo){
         // 记录车机实际用过的亮度范围，作为我们写入 d4 的安全上限。
+        if(s.ambRestoreValid && s.ambCarD4!=data[4]) ++s.ambBrightnessChanges;
         s.ambCarD4=data[4];
         if(data[4]>s.ambBrightPeak&&data[4]<=200u)s.ambBrightPeak=data[4];
         // 始终记下最近的车机原色：闪烁结束要还这一帧，音潮律动下就是当前色。

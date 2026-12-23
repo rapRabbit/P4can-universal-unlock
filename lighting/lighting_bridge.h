@@ -179,6 +179,7 @@ static String ffLightingConfigJson() {
   j += ",\"ambientTemplate\":"; j += ambCar ? "true" : "false";
   // 亮度诊断：车机当前 d4 / 车机用过的最大 d4。用来判断「暗」是我们写错值还是车机覆盖。
   j += ",\"ambientCarD4\":"; j += String((unsigned)ambCarD4);
+  j += ",\"ledLampMaxBrightness\":"; j += String((unsigned)ledLampGetMaxBrightness());
   j += ",\"ambientBrightPeak\":"; j += String((unsigned)ambBrightPeak);
   j += ",\"ambientTxOk\":"; j += String((unsigned)ambOk);
   j += ",\"ambientTxFail\":"; j += String((unsigned)ambFail);
@@ -226,6 +227,16 @@ static void httpFfLightingUpdate() {
   const bool hasAmbLo = server.hasArg("ambientLo");
   const bool hasAmbRate = server.hasArg("ambientRate");
   const bool hasAmbColor2 = server.hasArg("ambientColor2");
+  const bool hasLedLampMax = server.hasArg("ledLampMaxBrightness");
+  uint8_t ledLampMax = 0;
+  if (hasLedLampMax) {
+    const String value = server.arg("ledLampMaxBrightness");
+    const long n = value.toInt();
+    if (n < 0 || n > 100 || value != String(n)) {
+      server.send(400, "application/json", "{\"error\":\"invalid-led-lamp-max-brightness\"}"); return;
+    }
+    ledLampMax = (uint8_t)n;
+  }
   if (hasAmbBlink && !ffLightHttpBool("ambientBlink", ambEnabled)) {
     server.send(400, "application/json", "{\"error\":\"invalid-ambient-blink\"}"); return;
   }
@@ -344,7 +355,7 @@ static void httpFfLightingUpdate() {
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
       && !hasSec && !hasHighTrig && !hasFogTrig && !hasHalf && !hasShare
       && !hasAmbBlink && !hasAmbPreset && !hasAmbMode
-      && !hasAmbHi && !hasAmbLo && !hasAmbRate && !hasAmbColor2) {
+      && !hasAmbHi && !hasAmbLo && !hasAmbRate && !hasAmbColor2 && !hasLedLampMax) {
     server.send(400, "application/json", "{\"error\":\"no-setting\"}"); return;
   }
   if (server.hasArg("apForcedHighBeam") && !ffLightHttpBool("apForcedHighBeam", permission)) {
@@ -401,6 +412,9 @@ static void httpFfLightingUpdate() {
   if ((hasAmbMode || hasAmbColor2) &&
       !lightingAmbientAltSave(ambMode, ambColor2)) {
     server.send(503, "application/json", "{\"error\":\"ambient-alt-save-failed-or-busy\"}"); return;
+  }
+  if (hasLedLampMax && !ledLampSetMaxBrightness(ledLampMax)) {
+    server.send(503, "application/json", "{\"error\":\"led-lamp-max-save-failed\"}"); return;
   }
   httpFfLightingStats();
 }
