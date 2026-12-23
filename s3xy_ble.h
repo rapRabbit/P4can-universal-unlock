@@ -587,6 +587,8 @@ static bool s3xyAddressEquals(const char *a, const char *b) {
   return *a == '\0' && *b == '\0';
 }
 
+#include "lighting/led_lamp_ble.h"
+
 static int s3xyFindSlotByAddress(const char *address) {
   if (!address || !address[0]) return -1;
   for (uint8_t i = 0; i < S3XY_MAX_DEVICES; i++) {
@@ -920,6 +922,7 @@ static void s3xyRegistryClearSlotRuntime(uint8_t slot, bool keepClient = true) {
 }
 
 static void s3xyAutoLoadConfig() {
+  ledLampLoad();
   bool autoEnabled = true;
   bool bluetoothEnabled = false;
   String oldAddr;
@@ -1540,6 +1543,9 @@ class S3xyAdvertisedCallbacks : public BLEAdvertisedDeviceCallbacks {
       return;
     }
 
+    // Keep lamp candidates out of the button wizard and its automatic pairing.
+    if (mode == S3XY_SCAN_DISCOVERY && ledLampDiscover(addr, dev.getName().c_str())) return;
+
     // Manual Add Button discovery is intentionally selective. Unlike registry
     // reconnect, it uses active scanning and should only show S3XY-like peers.
     if (mode == S3XY_SCAN_DISCOVERY) {
@@ -1701,7 +1707,7 @@ static void s3xyDisconnectFailedLink(uint8_t slot, uint8_t stateAfter) {
 }
 
 static void s3xyRuntimeShutdown() {
-  BLEClient *clients[S3XY_MAX_DEVICES + 1] = {};
+  BLEClient *clients[S3XY_MAX_DEVICES + 2] = {};
   uint8_t clientCount = 0;
   BLEClient *lastCreated = nullptr;
   bool initialized = false;
@@ -1723,6 +1729,10 @@ static void s3xyRuntimeShutdown() {
     for (uint8_t n = 0; n < clientCount; n++) if (clients[n] == s3xyProbeClient) duplicate = true;
     if (!duplicate && clientCount < S3XY_MAX_DEVICES + 1) clients[clientCount++] = s3xyProbeClient;
   }
+  if (ledLampLink.client) clients[clientCount++] = ledLampLink.client;
+  ledLampLink = {};
+  ledLampState = "idle";
+  ledLampCount = 0;
   portEXIT_CRITICAL(&s3xyMux);
 
   if (initialized) {
@@ -1920,6 +1930,7 @@ static void s3xyDiscoveryScan() {
 
   s3xyLogPush(S3XY_LOG_INFO, "discovery scan started");
   BLEScan *scan = BLEDevice::getScan();
+  scan->setActiveScan(true);
   scan->clearResults();
   const uint32_t started = millis();
   // Keep all BLE operations mapper-owned. A selected candidate need not wait
@@ -2621,6 +2632,7 @@ static uint16_t s3xyRemoveAllLocalBonds() {
 
 static void s3xyResetAllBluetoothData() {
   while (!prepareCanForMaintenance()) vTaskDelay(pdMS_TO_TICKS(100));
+  ledLampDisconnect();
   // This operation intentionally preserves the Bluetooth Master and global
   // Auto Connect preferences. Everything tied to paired S3XY peers is wiped.
   char addresses[S3XY_MAX_DEVICES][24] = {};
@@ -3163,6 +3175,9 @@ static void s3xyMapperTask(void *arg) {
       if (cmd.type == S3XY_CMD_RESET_ALL_BLUETOOTH) {
         s3xyResetAllBluetoothData();
       } else if (cmd.type == S3XY_CMD_DISCOVERY_SCAN) {
+        portENTER_CRITICAL(&s3xyMux);
+        ledLampCount = 0;
+        portEXIT_CRITICAL(&s3xyMux);
         s3xyDiscoveryScan();
       } else if (cmd.type == S3XY_CMD_PAIR_ADDRESS) {
         s3xyPairAddress(cmd.address);
@@ -3206,6 +3221,8 @@ static void s3xyMapperTask(void *arg) {
       if (due >= 0) {
         if (s3xyCountPendingAuto() >= 2) s3xyRunBatchAutoReconnect();
         else s3xyRunAutoAttempt((uint8_t)due);
+      } else {
+        ledLampTick();
       }
     }
 
@@ -3412,6 +3429,7 @@ static String s3xyStatsToJson() {
 #endif
   jw.boolean("scanning", scanning);
   jw.string("scanError", s3xyJsonEscape(discoveryError));
+  ledLampStats(jw, j);
   jw.beginArray("devices");
 
   bool first = true;

@@ -69,6 +69,16 @@ struct LightingRuntime {
 };
 static portMUX_TYPE lightingSettingsMux=portMUX_INITIALIZER_UNLOCKED;
 static LightingRuntime lightingState;
+
+// Use the most recent non-echo frame even while the turn signal freezes ambCar.
+static bool lightingCarRgb(uint8_t rgb[3]) {
+  portENTER_CRITICAL(&lightingSettingsMux);
+  const bool valid = lightingState.ambRestoreValid;
+  if (valid) memcpy(rgb, lightingState.ambRestore + 1, 3);
+  portEXIT_CRITICAL(&lightingSettingsMux);
+  return valid;
+}
+
 static bool lightingPermission=false;
 static uint8_t lightingBrakeMode=0;
 // 氛围闪设置：单独存 NVS key「ambBlink」，不动作者 features.lighting 位域
